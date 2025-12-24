@@ -72,6 +72,64 @@ Export.image.toDrive({
   maxPixels: 1e9
 });
 
+# GEE code for analyzing night-time lights over time (VIIRS)
+
+// Boundary
+var table = Study_Area;
+
+// Time range for analysis
+var startDate = '2018-01-01';
+var endDate = '2022-12-31';
+
+// Load monthly VIIRS night-time lights (average radiance)
+var viirs = ee.ImageCollection('NOAA/VIIRS/DNB/MONTHLY_V1/VCMCFG')
+  .filterDate(startDate, endDate)
+  .filterBounds(table)
+  .select('avg_rad');
+
+// Clip images to the study area and retain timestamps
+var viirsClipped = viirs.map(function(image) {
+  return image.clip(table).copyProperties(image, ['system:time_start']);
+});
+
+// Visualization parameters
+var viirsVis = {
+  min: 0,
+  max: 30,
+  palette: ['000004', '1b0c41', '4a0c6b', '781c6d', 'a52c60', 'cf4446', 'ed6925', 'fb9a06', 'f7d13d']
+};
+
+Map.centerObject(table, 6);
+Map.addLayer(viirsClipped.mean(), viirsVis, 'Mean Night-Time Lights');
+
+// Generate monthly mean radiance time series for the study area
+var monthlyStats = viirsClipped.map(function(image) {
+  var meanValue = image.reduceRegion({
+    reducer: ee.Reducer.mean(),
+    geometry: table,
+    scale: 500,
+    maxPixels: 1e9
+  });
+  return ee.Feature(null, meanValue)
+    .set('date', ee.Date(image.get('system:time_start')).format('YYYY-MM'));
+});
+
+// Chart the time series (optional for GEE Code Editor)
+print(ui.Chart.feature.byFeature(monthlyStats, 'date', 'avg_rad')
+  .setOptions({
+    title: 'Monthly Night-Time Lights (Mean Radiance)',
+    hAxis: {title: 'Date'},
+    vAxis: {title: 'Avg Radiance'},
+    lineWidth: 2,
+    pointSize: 3
+  }));
+
+// Export the monthly mean radiance time series as CSV
+Export.table.toDrive({
+  collection: ee.FeatureCollection(monthlyStats),
+  description: 'Monthly_Night_Lights_Mean',
+  fileFormat: 'CSV'
+});
 
 
 
